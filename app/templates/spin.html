@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Spin & Win!</title>
+  <style>
+    *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+    body{
+      min-height:100vh;
+      background:linear-gradient(160deg,#fff7ed 0%,#fef3c7 50%,#fde68a 100%);
+      display:flex;align-items:center;justify-content:center;
+      font-family:'Segoe UI',system-ui,sans-serif;padding:20px;
+    }
+    .card{
+      background:#fff;border-radius:24px;padding:28px 20px;
+      width:100%;max-width:380px;
+      box-shadow:0 20px 60px rgba(0,0,0,0.12);text-align:center;
+    }
+    h1{font-size:1.5rem;font-weight:800;color:#1c1917;margin-bottom:4px}
+    .sub{color:#78716c;font-size:0.85rem;margin-bottom:20px}
+
+    .wheel-wrap{position:relative;width:280px;height:280px;margin:0 auto 16px}
+    .pointer{
+      position:absolute;top:-16px;left:50%;transform:translateX(-50%);
+      width:0;height:0;
+      border-left:12px solid transparent;border-right:12px solid transparent;
+      border-top:24px solid #ef4444;z-index:10;
+    }
+    .center-dot{
+      position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+      width:18px;height:18px;background:#fff;border-radius:50%;
+      border:3px solid #1c1917;z-index:10;
+    }
+
+    #spinBtn{
+      width:100%;padding:14px;
+      background:linear-gradient(135deg,#f59e0b,#d97706);
+      color:#fff;font-size:1rem;font-weight:800;
+      border:none;border-radius:12px;cursor:pointer;
+      transition:opacity .2s;margin-bottom:12px;
+    }
+    #spinBtn:hover{opacity:.9}
+    #spinBtn:disabled{background:#d6d3d1;cursor:not-allowed}
+
+    /* COUPON */
+    .coupon{
+      display:none;
+      border:3px dashed #f59e0b;
+      border-radius:16px;padding:20px;margin-top:8px;
+      background:linear-gradient(135deg,#fffbeb,#fef3c7);
+    }
+    .coupon.show{display:block}
+    .coupon-top{font-size:0.75rem;color:#92400e;font-weight:700;letter-spacing:.1em;text-transform:uppercase;margin-bottom:4px}
+    .coupon-pct{font-size:4rem;font-weight:900;color:#d97706;line-height:1}
+    .coupon-off{font-size:1.1rem;font-weight:800;color:#92400e;margin-bottom:8px}
+    .coupon-code{
+      background:#1c1917;color:#f59e0b;
+      font-family:monospace;font-size:1.3rem;font-weight:700;
+      padding:8px 16px;border-radius:8px;letter-spacing:.15em;
+      display:inline-block;margin-bottom:10px;
+    }
+    .coupon-inst{font-size:0.78rem;color:#78716c}
+    .coupon-exp{font-size:0.72rem;color:#ef4444;margin-top:6px;font-weight:600}
+
+    /* already spun */
+    .already{
+      background:#fef3c7;border-radius:12px;padding:20px;
+    }
+    .already .pct{font-size:3rem;font-weight:900;color:#d97706}
+    .already p{color:#92400e;font-size:0.85rem;margin-top:6px}
+    .already .code{
+      background:#1c1917;color:#f59e0b;
+      font-family:monospace;font-size:1.1rem;
+      padding:6px 14px;border-radius:6px;
+      display:inline-block;margin:10px 0;letter-spacing:.12em;
+    }
+  </style>
+</head>
+<body>
+<div class="card">
+  <h1>🎰 Spin & Win!</h1>
+  <p class="sub">Spin once per visit. Show code to staff!</p>
+
+  {% if already_spun %}
+  <div class="already">
+    <div class="pct">{{ already_spun.discount }}%</div>
+    <p>You already won this visit!</p>
+    <div class="code">{{ already_spun.coupon_code if already_spun.coupon_code else 'SPIN' + already_spun.discount|string }}</div>
+    <p>📱 Show this screen to staff to redeem your discount</p>
+  </div>
+
+  {% else %}
+  <div class="wheel-wrap">
+    <div class="pointer"></div>
+    <canvas id="wheel" width="280" height="280"></canvas>
+    <div class="center-dot"></div>
+  </div>
+
+  <button id="spinBtn" onclick="spin()">🎯 TAP TO SPIN</button>
+
+  <div class="coupon" id="coupon">
+    <div class="coupon-top">🎉 You Won!</div>
+    <div class="coupon-pct" id="pctNum"></div>
+    <div class="coupon-off">% DISCOUNT</div>
+    <div class="coupon-code" id="couponCode"></div>
+    <div class="coupon-inst">📱 Show this screen to staff at counter</div>
+    <div class="coupon-exp">Valid today only</div>
+  </div>
+  {% endif %}
+</div>
+
+<script>
+  const CUSTOMER_ID = {{ customer_id }};
+  const SEGMENTS = [
+    {label:"5% OFF",  color:"#f59e0b"},
+    {label:"10% OFF", color:"#10b981"},
+    {label:"5% OFF",  color:"#f59e0b"},
+    {label:"15% OFF", color:"#8b5cf6"},
+    {label:"10% OFF", color:"#10b981"},
+    {label:"50% OFF", color:"#ef4444"},
+  ];
+  const NUM = SEGMENTS.length;
+  const ARC = (2*Math.PI)/NUM;
+  let angle = 0, spinning = false;
+  const canvas = document.getElementById('wheel');
+  const ctx = canvas && canvas.getContext('2d');
+
+  function draw(a){
+    if(!ctx) return;
+    const cx=140,cy=140,r=128;
+    ctx.clearRect(0,0,280,280);
+    SEGMENTS.forEach((seg,i)=>{
+      const s=a+i*ARC, e=s+ARC;
+      ctx.beginPath();ctx.moveTo(cx,cy);
+      ctx.arc(cx,cy,r,s,e);ctx.closePath();
+      ctx.fillStyle=seg.color;ctx.fill();
+      ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.stroke();
+      ctx.save();ctx.translate(cx,cy);ctx.rotate(s+ARC/2);
+      ctx.textAlign='right';ctx.fillStyle='#fff';
+      ctx.font='bold 13px Segoe UI,sans-serif';
+      ctx.fillText(seg.label,r-10,5);ctx.restore();
+    });
+    ctx.beginPath();ctx.arc(cx,cy,r,0,2*Math.PI);
+    ctx.strokeStyle='#d97706';ctx.lineWidth=4;ctx.stroke();
+  }
+  draw(0);
+
+  async function spin(){
+    if(spinning) return;
+    spinning=true;
+    const btn=document.getElementById('spinBtn');
+    btn.disabled=true; btn.textContent='Spinning...';
+
+    let discount, code;
+    try{
+      const res=await fetch('/spin/'+CUSTOMER_ID,{method:'POST'});
+      const d=await res.json();
+      if(!res.ok){alert(d.detail||'Error');spinning=false;btn.disabled=false;btn.textContent='🎯 TAP TO SPIN';return;}
+      discount=d.discount; code=d.code;
+    }catch(e){alert('Network error');spinning=false;return;}
+
+    // find matching segment
+    const idx=SEGMENTS.findIndex(s=>s.label===discount+'% OFF');
+    const ti=idx>=0?idx:0;
+    const target=-(ti*ARC+ARC/2);
+    const spins=5*2*Math.PI;
+    const final=target-spins;
+    const dur=4000, t0=performance.now(), a0=angle;
+    function ease(t){return 1-Math.pow(1-t,4);}
+    function frame(now){
+      const t=Math.min((now-t0)/dur,1);
+      angle=a0+(final-a0)*ease(t);
+      draw(angle);
+      if(t<1){requestAnimationFrame(frame);}
+      else{showCoupon(discount,code);}
+    }
+    requestAnimationFrame(frame);
+  }
+
+  function showCoupon(discount,code){
+    document.getElementById('pctNum').textContent=discount;
+    document.getElementById('couponCode').textContent=code;
+    document.getElementById('coupon').classList.add('show');
+    document.getElementById('spinBtn').textContent='🎉 You Won!';
+    spinning=false;
+  }
+</script>
+</body>
+</html>

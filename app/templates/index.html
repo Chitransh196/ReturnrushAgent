@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>{{ cafe.name }} – Check In</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: linear-gradient(160deg, #fff7ed 0%, #fef3c7 50%, #fde68a 100%);
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      padding: 20px;
+    }
+    .card {
+      background: #fff;
+      border-radius: 24px;
+      padding: 40px 32px;
+      width: 100%;
+      max-width: 380px;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.12);
+      text-align: center;
+    }
+    .icon { font-size: 3rem; margin-bottom: 12px; }
+    h1 { font-size: 1.6rem; font-weight: 800; color: #1c1917; margin-bottom: 6px; }
+    .cafe-name { color: #f59e0b; }
+    .subtitle { color: #78716c; font-size: 0.9rem; margin-bottom: 32px; }
+    label {
+      display: block;
+      text-align: left;
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: #57534e;
+      margin-bottom: 8px;
+    }
+    input[type="tel"] {
+      width: 100%;
+      padding: 14px 16px;
+      font-size: 1.1rem;
+      border: 2px solid #e7e5e4;
+      border-radius: 12px;
+      outline: none;
+      transition: border-color 0.2s;
+      color: #1c1917;
+      margin-bottom: 20px;
+    }
+    input[type="tel"]:focus { border-color: #f59e0b; }
+    .btn {
+      width: 100%;
+      padding: 15px;
+      font-size: 1rem;
+      font-weight: 700;
+      border: none;
+      border-radius: 12px;
+      cursor: pointer;
+      transition: transform 0.1s, opacity 0.2s;
+    }
+    .btn-primary { background: linear-gradient(135deg, #f59e0b, #d97706); color: #fff; }
+    .btn-primary:hover { opacity: 0.92; }
+    .btn-primary:active { transform: scale(0.98); }
+    .btn-primary:disabled { background: #d6d3d1; cursor: not-allowed; }
+    .btn-blocked { background: #d6d3d1; color: #78716c; cursor: not-allowed; }
+    .error-box {
+      background: #fee2e2;
+      border: 1px solid #fca5a5;
+      color: #991b1b;
+      padding: 12px 14px;
+      border-radius: 10px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      margin-bottom: 16px;
+    }
+    .result {
+      margin-top: 20px;
+      padding: 14px;
+      border-radius: 12px;
+      font-weight: 600;
+      font-size: 0.95rem;
+      display: none;
+    }
+    .result.success { background: #d1fae5; color: #065f46; }
+    .result.error { background: #fee2e2; color: #991b1b; }
+    .privacy { margin-top: 24px; font-size: 0.75rem; color: #a8a29e; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="icon">☕</div>
+    <h1>Welcome to<br><span class="cafe-name">{{ cafe.name }}</span></h1>
+    <p class="subtitle">Enter your WhatsApp number to get exclusive offers!</p>
+
+    <label for="phone">📱 WhatsApp Number</label>
+    <input type="tel" id="phone" placeholder="+91 98765 43210" autocomplete="tel" />
+    <input type="hidden" id="token" value="{{ token if token else '' }}" />
+
+    {% if error %}
+      <div class="error-box">⚠️ {{ error }}</div>
+      <button class="btn btn-blocked" disabled>QR Invalid — Scan Again</button>
+    {% else %}
+      <button class="btn btn-primary" id="submitBtn" onclick="submitForm()">Check In ✓</button>
+    {% endif %}
+
+    <div class="result" id="result"></div>
+    <p class="privacy">🔒 We never share your number. WhatsApp only.</p>
+  </div>
+
+  <script>
+    async function submitForm() {
+      var phone = document.getElementById('phone').value.trim();
+      var token = document.getElementById('token').value;
+      var btn   = document.getElementById('submitBtn');
+      var res   = document.getElementById('result');
+
+      if (!phone) { show('Please enter your phone number.', false); return; }
+
+      btn.disabled = true;
+      btn.textContent = 'Checking in...';
+
+      try {
+        var r = await fetch('/capture', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({phone: phone, token: token})
+        });
+        var d = await r.json();
+        if (r.ok && d.success) {
+          show('🎉 ' + d.message + ' Redirecting to spin wheel...', true);
+          btn.textContent = 'Checked In ✓';
+          setTimeout(() => { window.location.href = d.spin_url; }, 1200);
+        } else {
+          show('❌ ' + (d.detail || 'Something went wrong.'), false);
+          btn.disabled = false;
+          btn.textContent = 'Try Again';
+        }
+      } catch(e) {
+        show('❌ Network error. Please try again.', false);
+        btn.disabled = false;
+        btn.textContent = 'Try Again';
+      }
+    }
+
+    function show(msg, ok) {
+      var el = document.getElementById('result');
+      el.textContent = msg;
+      el.className = 'result ' + (ok ? 'success' : 'error');
+      el.style.display = 'block';
+    }
+  </script>
+</body>
+</html>

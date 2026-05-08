@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>{{ cafe.name }} – Scan to Check In</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      min-height: 100vh;
+      background: linear-gradient(160deg, #0f172a 0%, #1e293b 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      color: #fff;
+    }
+
+    .wrapper {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 32px;
+      padding: 40px;
+    }
+
+    .cafe-name {
+      font-size: 2.2rem;
+      font-weight: 900;
+      letter-spacing: -1px;
+      color: #fff;
+    }
+    .cafe-name span { color: #f59e0b; }
+
+    .tagline {
+      font-size: 1.1rem;
+      color: #94a3b8;
+      text-align: center;
+    }
+
+    /* QR BOX */
+    .qr-box {
+      background: #fff;
+      border-radius: 24px;
+      padding: 28px;
+      box-shadow: 0 0 0 6px rgba(245,158,11,0.3), 0 30px 60px rgba(0,0,0,0.5);
+      position: relative;
+      transition: opacity 0.4s;
+    }
+    .qr-box.refreshing { opacity: 0.3; }
+
+    #qrcode canvas, #qrcode img {
+      display: block;
+      border-radius: 8px;
+    }
+
+    /* TIMER RING */
+    .timer-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+    .timer-ring {
+      position: relative;
+      width: 80px;
+      height: 80px;
+    }
+    .timer-ring svg {
+      transform: rotate(-90deg);
+    }
+    .timer-ring .bg { stroke: #334155; }
+    .timer-ring .progress {
+      stroke: #f59e0b;
+      stroke-linecap: round;
+      transition: stroke-dashoffset 1s linear;
+    }
+    .timer-center {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.2rem;
+      font-weight: 800;
+      color: #f59e0b;
+    }
+    .timer-label {
+      font-size: 0.75rem;
+      color: #64748b;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+
+    .steps {
+      display: flex;
+      gap: 32px;
+      margin-top: 8px;
+    }
+    .step {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: #94a3b8;
+      font-size: 0.9rem;
+    }
+    .step-num {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      background: #f59e0b;
+      color: #0f172a;
+      font-weight: 800;
+      font-size: 0.85rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .status-dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #10b981;
+      margin-right: 6px;
+      animation: pulse 2s infinite;
+    }
+    .status-bar {
+      font-size: 0.78rem;
+      color: #475569;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.3; }
+    }
+
+    @media (max-width: 500px) {
+      .steps { flex-direction: column; gap: 12px; }
+      .cafe-name { font-size: 1.6rem; }
+    }
+  </style>
+</head>
+<body>
+<div class="wrapper">
+
+  <div class="cafe-name">☕ <span>{{ cafe.name }}</span></div>
+  <p class="tagline">Scan the QR code to check in &amp; get exclusive offers on WhatsApp</p>
+
+  <div class="qr-box" id="qrBox">
+    <div id="qrcode"></div>
+  </div>
+
+  <div class="timer-wrap">
+    <div class="timer-ring">
+      <svg width="80" height="80" viewBox="0 0 80 80">
+        <circle class="bg" cx="40" cy="40" r="34" fill="none" stroke-width="6"/>
+        <circle class="progress" id="timerArc" cx="40" cy="40" r="34"
+          fill="none" stroke-width="6"
+          stroke-dasharray="213.6"
+          stroke-dashoffset="0"/>
+      </svg>
+      <div class="timer-center" id="timerText">—</div>
+    </div>
+    <div class="timer-label">QR refreshes automatically</div>
+  </div>
+
+  <div class="steps">
+    <div class="step"><div class="step-num">1</div> Open camera app</div>
+    <div class="step"><div class="step-num">2</div> Scan QR code</div>
+    <div class="step"><div class="step-num">3</div> Enter your number</div>
+  </div>
+
+  <div class="status-bar">
+    <span class="status-dot"></span>
+    Live · auto-refreshes every 9 minutes
+  </div>
+
+</div>
+
+<script>
+  const CAFE_SLUG = "{{ cafe.slug }}";
+  const REFRESH_EVERY = 9 * 60; // seconds (9min, token expires 10min)
+  const CIRCUMFERENCE = 213.6;
+
+  let qrInstance = null;
+  let secondsLeft = REFRESH_EVERY;
+  let timerInterval = null;
+
+  async function fetchToken() {
+    const res = await fetch(`/api/fresh-token/${CAFE_SLUG}`);
+    const data = await res.json();
+    return data;
+  }
+
+  function buildQR(url) {
+    const box = document.getElementById("qrcode");
+    box.innerHTML = "";
+    qrInstance = new QRCode(box, {
+      text: window.location.origin + url,
+      width: 260,
+      height: 260,
+      colorDark: "#0f172a",
+      colorLight: "#ffffff",
+      correctLevel: QRCode.CorrectLevel.H,
+    });
+  }
+
+  function updateTimer() {
+    const arc = document.getElementById("timerArc");
+    const txt = document.getElementById("timerText");
+
+    secondsLeft--;
+    if (secondsLeft <= 0) {
+      refresh();
+      return;
+    }
+
+    const mins = Math.floor(secondsLeft / 60);
+    const secs = secondsLeft % 60;
+    txt.textContent = mins + ":" + String(secs).padStart(2, "0");
+
+    const offset = CIRCUMFERENCE * (1 - secondsLeft / REFRESH_EVERY);
+    arc.style.strokeDashoffset = offset;
+
+    // Turn red last 60s
+    arc.style.stroke = secondsLeft <= 60 ? "#ef4444" : "#f59e0b";
+    txt.style.color = secondsLeft <= 60 ? "#ef4444" : "#f59e0b";
+  }
+
+  async function refresh() {
+    clearInterval(timerInterval);
+    document.getElementById("qrBox").classList.add("refreshing");
+
+    try {
+      const data = await fetchToken();
+      buildQR(data.url);
+      secondsLeft = REFRESH_EVERY;
+      document.getElementById("timerArc").style.strokeDashoffset = 0;
+    } catch (e) {
+      console.error("Token refresh failed:", e);
+    }
+
+    document.getElementById("qrBox").classList.remove("refreshing");
+    timerInterval = setInterval(updateTimer, 1000);
+  }
+
+  // Init
+  (async () => {
+    await refresh();
+  })();
+</script>
+</body>
+</html>
